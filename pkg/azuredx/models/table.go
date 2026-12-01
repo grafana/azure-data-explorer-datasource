@@ -135,6 +135,10 @@ func converterFrameForTable(t Table, executedQueryString string, format string) 
 				converter = tagsConverter
 			case "logs":
 				converter = logsConverter
+			case "references", "warnings", "stackTraces":
+				if col.ColumnType == "dynamic" {
+					converter = traceDynamicConverter
+				}
 			}
 		}
 		converters = append(converters, converter)
@@ -214,6 +218,17 @@ var dynamicConverter = data.FieldConverter{
 			return nil, fmt.Errorf("failed to marshal dynamic type into JSON string '%v': %v", v, err)
 		}
 		return string(b), nil
+	},
+}
+
+var traceDynamicConverter = data.FieldConverter{
+	OutputFieldType: data.FieldTypeJSON,
+	Converter: func(v interface{}) (interface{}, error) {
+		b, err := jsoniter.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal dynamic trace field: %w", err)
+		}
+		return json.RawMessage(b), nil
 	},
 }
 
