@@ -115,6 +115,8 @@ Select the editor mode with the mode toggle in the query header. The query edito
 - **KQL:** Write raw Kusto Query Language.
 - **OpenAI:** Generate KQL from a natural language prompt.
 
+When the **Query with Assistant** button shows, the **OpenAI** mode doesn't show. For more information, refer to [Query with Grafana Assistant](#query-with-grafana-assistant).
+
 ## Visual query builder
 
 Select **Builder** mode to build a query without writing KQL. The builder constructs the query from the table, columns, filters, aggregations, and grouping that you select, and shows a live KQL preview below the builder.
@@ -161,6 +163,16 @@ To use the query generator:
 1. Click **Generate query**.
 1. Review and edit the generated KQL in the **Generated query** field.
 1. Click **Run query**.
+
+## Query with Grafana Assistant
+
+{{< admonition type="note" >}}
+The **Query with Assistant** button requires Grafana 12.4 or later and the `queryWithAssistant` feature toggle, which is off by default.
+{{< /admonition >}}
+
+When Grafana Assistant is available, the query header shows a **Query with Assistant** button in Explore, dashboards, and the panel editor. Click **Query with Assistant** to open the Assistant with the current query as context.
+
+When the **Query with Assistant** button shows, the **OpenAI** mode and the **Explain KQL** button don't show. A query saved in **OpenAI** mode opens in **KQL** mode, and its query text doesn't change.
 
 ## Macros
 

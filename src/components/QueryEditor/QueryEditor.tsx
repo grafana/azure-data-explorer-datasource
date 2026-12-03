@@ -71,6 +71,8 @@ export const QueryEditor: React.FC<Props> = (props) => {
         templateVariableOptions={templateVariables}
         isLoading={isLoading}
         databases={databases}
+        app={props.app}
+        queries={props.queries}
       />
       {query.OpenAI ? (
         <OpenAIEditor

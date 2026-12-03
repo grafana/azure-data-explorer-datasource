@@ -1,3 +1,4 @@
+import { isAssistantAvailable, QueryWithAssistantButton } from '@grafana/assistant';
 import { t, Trans } from '@grafana/i18n';
 import React, { useEffect, useMemo, useState } from 'react';
 
@@ -15,8 +16,9 @@ import {
 } from '@grafana/ui';
 
 import { css } from '@emotion/css';
-import { GrafanaTheme2, renderMarkdown, SelectableValue } from '@grafana/data';
-import { reportInteraction } from '@grafana/runtime';
+import { CoreApp, GrafanaTheme2, renderMarkdown, SelectableValue } from '@grafana/data';
+import { config, reportInteraction } from '@grafana/runtime';
+import { DataQuery } from '@grafana/schema';
 import { AdxDataSource } from 'datasource';
 import { useAsync } from 'react-use';
 import { AsyncState } from 'react-use/lib/useAsyncFn';
@@ -35,6 +37,8 @@ export interface QueryEditorHeaderProps {
   templateVariableOptions: SelectableValue<string>;
   isLoading?: boolean;
   databases: AsyncState<DatabaseItem[]>;
+  app?: CoreApp;
+  queries?: DataQuery[];
 }
 
 const EDITOR_MODES = [
@@ -50,6 +54,8 @@ const EDITOR_FORMATS: Array<SelectableValue<string>> = [
   { label: 'Logs', value: FormatOptions.logs },
 ];
 
+const ASSISTANT_APPS = [CoreApp.Explore, CoreApp.Dashboard, CoreApp.PanelEditor];
+
 const adxTimeFormat: SelectableValue<string> = {
   label: 'ADX Time series',
   value: FormatOptions.adxTimeSeries,
@@ -57,7 +63,8 @@ const adxTimeFormat: SelectableValue<string> = {
 
 export const QueryHeader = (props: QueryEditorHeaderProps) => {
   const TOKEN_NOT_FOUND = 'An error occurred generating your query, tweak your prompt and try again.';
-  const { query, onChange, datasource, dirty, setDirty, onRunQuery, templateVariableOptions, isLoading } = props;
+  const { query, onChange, datasource, dirty, setDirty, onRunQuery, templateVariableOptions, isLoading, app, queries } =
+    props;
   const { rawMode, OpenAI } = query;
   const [clusterUri, setClusterUri] = useState(query.clusterUri);
   const [clusters, setClusters] = useState<Array<SelectableValue<string>>>([]);
@@ -73,6 +80,7 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
   const baselinePrompt = `You are a KQL expert and a Grafana expert that can explain any KQL query that contains Grafana macros clearly to someone who isn't familiar with KQL or Grafana. Explain the following KQL and return your answer in markdown format highlighting grafana macros, database names and variable names with back ticks.\nText:"""`;
 
   const styles = useStyles2(getStyles);
+  const showAssistant = useShowAssistant(app);
 
   useAsync(async () => {
     const enabled = await llm.enabled();
@@ -104,6 +112,12 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
       onChange({ ...query, resultFormat: 'time_series' });
     }
   }, [query, formats, onChange, rawMode]);
+
+  useEffect(() => {
+    if (showAssistant && query.OpenAI) {
+      onChange({ ...query, rawMode: true, OpenAI: false });
+    }
+  }, [showAssistant, query, onChange]);
 
   useEffect(() => {
     datasource.getClusters().then((result: ClusterOption[]) => {
@@ -167,6 +181,15 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
 
   return (
     <EditorHeader>
+      {showAssistant && (
+        <QueryWithAssistantButton
+          currentQuery={query}
+          queries={queries ?? [query]}
+          dataSourceInstanceSettings={datasource.instanceSettings}
+          datasourceApi={null}
+          app={app}
+        />
+      )}
       <ConfirmModal
         isOpen={showWarning}
         title={t('components.query-header.title-are-you-sure', 'Are you sure?')}
@@ -219,7 +242,7 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
         }}
       />
       <FlexItem grow={1} />
-      {query.rawMode && (
+      {query.rawMode && !showAssistant && (
         <Button variant="secondary" size="sm" onClick={showExplanation} disabled={!isAiEnabled}>
           <Trans i18nKey="components.query-header.explain-kql">Explain KQL</Trans>
         </Button>
@@ -235,7 +258,12 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
           <Trans i18nKey="components.query-header.run-query">Run query</Trans>
         </Button>
       )}
-      <RadioButtonGroup size="sm" options={EDITOR_MODES} value={EditorSelector()} onChange={changeEditorMode} />
+      <RadioButtonGroup
+        size="sm"
+        options={showAssistant ? EDITOR_MODES.filter((mode) => mode.value !== EditorMode.OpenAI) : EDITOR_MODES}
+        value={EditorSelector()}
+        onChange={changeEditorMode}
+      />
       {hasError && (
         <Alert
           onRemove={() => {
@@ -275,6 +303,22 @@ export const QueryHeader = (props: QueryEditorHeaderProps) => {
       )}
     </EditorHeader>
   );
+};
+
+const useShowAssistant = (app?: CoreApp): boolean => {
+  const allowed =
+    Boolean(config.featureToggles.queryWithAssistant) && app !== undefined && ASSISTANT_APPS.includes(app);
+  const [available, setAvailable] = useState(false);
+
+  useEffect(() => {
+    if (!allowed) {
+      return;
+    }
+    const subscription = isAssistantAvailable().subscribe(setAvailable);
+    return () => subscription.unsubscribe();
+  }, [allowed]);
+
+  return allowed && available;
 };
 
 const useSelectedDatabase = (

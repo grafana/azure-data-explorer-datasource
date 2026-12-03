@@ -1,3 +1,6 @@
+import { isAssistantAvailable, QueryWithAssistantButton } from '@grafana/assistant';
+import { CoreApp } from '@grafana/data';
+import { config } from '@grafana/runtime';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { QueryHeader } from './QueryHeader';
@@ -26,6 +29,20 @@ jest.mock('@grafana/runtime', () => {
     },
   };
 });
+
+jest.mock('@grafana/assistant', () => ({
+  isAssistantAvailable: jest.fn(),
+  QueryWithAssistantButton: jest.fn(() => 'Query with Assistant'),
+}));
+
+const unsubscribe = jest.fn();
+const mockAvailability = (available: boolean) =>
+  jest.mocked(isAssistantAvailable).mockReturnValue({
+    subscribe: (next: (value: boolean) => void) => {
+      next(available);
+      return { unsubscribe };
+    },
+  } as unknown as ReturnType<typeof isAssistantAvailable>);
 
 const defaultProps = {
   onChange: jest.fn(),
@@ -199,6 +216,120 @@ describe('QueryEditor', () => {
         )
       );
       expect(screen.getByText('Explain KQL')).toBeInTheDocument();
+    });
+  });
+
+  describe('Query with Assistant', () => {
+    const rawQuery = { ...mockQuery, rawMode: true };
+
+    beforeEach(() => {
+      config.featureToggles.queryWithAssistant = true;
+      mockAvailability(true);
+    });
+
+    afterEach(() => {
+      config.featureToggles.queryWithAssistant = false;
+      jest.clearAllMocks();
+    });
+
+    it.each([CoreApp.Explore, CoreApp.Dashboard, CoreApp.PanelEditor])(
+      'shows the Assistant button in %s',
+      async (app) => {
+        render(<QueryHeader {...defaultProps} databases={databases} app={app} />);
+        expect(await screen.findByText('Query with Assistant')).toBeInTheDocument();
+        expect(jest.mocked(QueryWithAssistantButton).mock.calls[0][0]).toMatchObject({
+          currentQuery: mockQuery,
+          queries: [mockQuery],
+          app,
+          datasourceApi: null,
+        });
+      }
+    );
+
+    it.each([CoreApp.UnifiedAlerting, undefined])('keeps the LLM features when the app is %s', async (app) => {
+      render(<QueryHeader {...defaultProps} query={rawQuery} databases={databases} app={app} />);
+      expect(await screen.findByText('Explain KQL')).toBeInTheDocument();
+      expect(screen.getByLabelText('OpenAI')).toBeInTheDocument();
+      expect(screen.queryByText('Query with Assistant')).not.toBeInTheDocument();
+    });
+
+    it('keeps the LLM features when the Assistant is not available', async () => {
+      mockAvailability(false);
+      render(<QueryHeader {...defaultProps} query={rawQuery} databases={databases} app={CoreApp.Explore} />);
+      expect(await screen.findByText('Explain KQL')).toBeInTheDocument();
+      expect(screen.getByLabelText('OpenAI')).toBeInTheDocument();
+      expect(screen.queryByText('Query with Assistant')).not.toBeInTheDocument();
+    });
+
+    it('does not check the Assistant when the feature toggle is off', async () => {
+      config.featureToggles.queryWithAssistant = false;
+      render(<QueryHeader {...defaultProps} databases={databases} app={CoreApp.Explore} />);
+      await screen.findByText('foo');
+      expect(isAssistantAvailable).not.toHaveBeenCalled();
+      expect(screen.queryByText('Query with Assistant')).not.toBeInTheDocument();
+    });
+
+    it('closes the availability subscription on unmount', async () => {
+      const { unmount } = render(<QueryHeader {...defaultProps} databases={databases} app={CoreApp.Explore} />);
+      await screen.findByText('Query with Assistant');
+      unmount();
+      expect(unsubscribe).toHaveBeenCalled();
+    });
+
+    it('hides the OpenAI mode and Explain KQL when the Assistant is enabled', async () => {
+      render(<QueryHeader {...defaultProps} query={rawQuery} databases={databases} app={CoreApp.Explore} />);
+      await screen.findByText('Query with Assistant');
+      expect(screen.queryByText('Explain KQL')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('OpenAI')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('KQL')).toBeInTheDocument();
+    });
+
+    it('moves a saved OpenAI query to KQL mode when the Assistant is enabled', async () => {
+      const onChange = jest.fn();
+      const query = { ...mockQuery, rawMode: false, OpenAI: true, query: 'StormEvents | take 10' };
+      render(
+        <QueryHeader {...defaultProps} query={query} onChange={onChange} databases={databases} app={CoreApp.Explore} />
+      );
+      await waitFor(() =>
+        expect(onChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rawMode: true, OpenAI: false, query: 'StormEvents | take 10' })
+        )
+      );
+    });
+
+    it.each([
+      ['Builder', { rawMode: false, OpenAI: false }],
+      ['KQL', { rawMode: true, OpenAI: false }],
+    ])('keeps a %s query in its mode when the Assistant is enabled', async (_, mode) => {
+      const onChange = jest.fn();
+      render(
+        <QueryHeader
+          {...defaultProps}
+          query={{ ...mockQuery, ...mode }}
+          onChange={onChange}
+          databases={databases}
+          app={CoreApp.Explore}
+        />
+      );
+      await screen.findByText('Query with Assistant');
+      expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ rawMode: !mode.rawMode }));
+      expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ OpenAI: true }));
+    });
+
+    it('keeps a saved OpenAI query in OpenAI mode outside the app gate', async () => {
+      const onChange = jest.fn();
+      const query = { ...mockQuery, rawMode: false, OpenAI: true };
+      render(
+        <QueryHeader
+          {...defaultProps}
+          query={query}
+          onChange={onChange}
+          databases={databases}
+          app={CoreApp.UnifiedAlerting}
+        />
+      );
+      await screen.findByText('foo');
+      expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ OpenAI: false }));
     });
   });
 });
