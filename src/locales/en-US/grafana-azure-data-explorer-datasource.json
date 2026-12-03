@@ -50,7 +50,7 @@
       "title-on-behalf-of-feature-is-in-beta": "On-Behalf-Of feature is in beta"
     },
     "config-editor": {
-      "description-additional-settings": "Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, OpenAI configuration, request timeout, and forwarded cookies.",
+      "description-additional-settings": "Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, request timeout, and forwarded cookies.",
       "label-enable": "Enable",
       "label-http-cookies": "Allowed cookies",
       "placeholder-http-cookies": "New cookie (hit enter to add)",

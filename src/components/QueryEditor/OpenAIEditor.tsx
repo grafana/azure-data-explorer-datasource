@@ -39,7 +39,7 @@ interface Worker {
 
 export const OpenAIEditor: React.FC<RawQueryEditorProps> = (props) => {
   const TOKEN_NOT_FOUND = 'An error occurred generating your query, tweak your prompt and try again.';
-  const { schema, datasource, onRunQuery } = props;
+  const { schema, onRunQuery } = props;
   const [worker, setWorker] = useState<Worker>();
   const [prompt, setPrompt] = useState('');
   const [errorMessage, setErrorMessage] = useState(TOKEN_NOT_FOUND);
@@ -77,23 +77,7 @@ export const OpenAIEditor: React.FC<RawQueryEditorProps> = (props) => {
     setWaiting(true);
     setError(false);
     setErrorMessage(TOKEN_NOT_FOUND);
-    if (enabled) {
-      newGenerateQuery(); //eventually this will replace this function
-    } else {
-      datasource
-        .generateQueryForOpenAI(`${baselinePrompt}${prompt}"""`)
-        .then((resp) => {
-          setWaiting(false);
-          setGeneratedQuery(resp);
-        })
-        .catch((e) => {
-          setWaiting(false);
-          if (e.data?.Message) {
-            setErrorMessage(e.data?.Message);
-          }
-          setError(true);
-        });
-    }
+    newGenerateQuery();
   };
 
   const newGenerateQuery = () => {
@@ -223,6 +207,7 @@ export const OpenAIEditor: React.FC<RawQueryEditorProps> = (props) => {
           <Button
             className={styles.buttonLeftMargin}
             onClick={generateQuery}
+            disabled={!enabled}
             icon="message"
             variant="primary"
             size="sm"
