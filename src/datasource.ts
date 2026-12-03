@@ -50,7 +50,7 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
   private schemaMapper: AdxSchemaMapper;
   private application: string;
 
-  constructor(private instanceSettings: DataSourceInstanceSettings<AdxDataSourceOptions>) {
+  constructor(readonly instanceSettings: DataSourceInstanceSettings<AdxDataSourceOptions>) {
     super(instanceSettings);
 
     const useSchemaMapping = instanceSettings.jsonData.useSchemaMapping ?? false;
