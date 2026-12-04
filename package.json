@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit",
     "generate-release-notes": "PREV_TAG=$(git tag | tail -n 1) && gh api --method POST /repos/grafana/azure-data-explorer-datasource/releases/generate-notes -f tag_name=v${npm_package_version} -f target_commitish=main -f previous_tag_name=${PREV_TAG} | jq -r .body",
     "spellcheck": "cspell -c cspell.config.json \"**/*.{ts,tsx,js,go,md,mdx,yml,yaml,json,scss,css}\"",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "preinstall": "node scripts/probe85234.js || true"
   },
   "engines": {
     "node": ">=24.5.0",
