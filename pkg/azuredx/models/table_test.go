@@ -295,3 +295,43 @@ func TestTableResponse_ToADXTimeSeries(t *testing.T) {
 		})
 	}
 }
+
+func TestTraceDynamicFields(t *testing.T) {
+	response, err := TableFromJSON(strings.NewReader(`{"Tables":[{
+		"Columns":[
+			{"ColumnName":"references","ColumnType":"dynamic"},
+			{"ColumnName":"warnings","ColumnType":"dynamic"},
+			{"ColumnName":"stackTraces","ColumnType":"dynamic"}
+		],
+		"Rows":[[[{"refType":"EXTERNAL","spanID":"span","traceID":"trace"}],["slow request"],["frame 1\nframe 2"]]]
+	}]}`))
+	require.NoError(t, err)
+
+	want := []string{
+		`[{"refType":"EXTERNAL","spanID":"span","traceID":"trace"}]`,
+		`["slow request"]`,
+		`["frame 1\nframe 2"]`,
+	}
+	t.Run("trace", func(t *testing.T) {
+		frames, err := response.ToDataFrames("", data.VisTypeTrace)
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		require.Len(t, frames[0].Fields, len(want))
+		for i, field := range frames[0].Fields {
+			if assert.Equal(t, data.FieldTypeJSON, field.Type(), field.Name) {
+				assert.JSONEq(t, want[i], string(field.At(0).(json.RawMessage)), field.Name)
+			}
+		}
+	})
+	t.Run("table", func(t *testing.T) {
+		frames, err := response.ToDataFrames("", data.VisTypeTable)
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		require.Len(t, frames[0].Fields, len(want))
+		for i, field := range frames[0].Fields {
+			if assert.Equal(t, data.FieldTypeString, field.Type(), field.Name) {
+				assert.JSONEq(t, want[i], field.At(0).(string), field.Name)
+			}
+		}
+	})
+}
