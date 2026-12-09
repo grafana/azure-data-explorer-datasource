@@ -277,10 +277,10 @@
     {
       "id": "secureJsonData_OpenAIAPIKey",
       "key": "OpenAIAPIKey",
-      "description": "OpenAI API key used by the plugin's `askOpenAI` resource endpoint to power the AI query assistant. There is no config editor UI to set it — the ADX ConfigEditor only inspects `secureJsonFields.OpenAIAPIKey` to decide whether the Additional settings section starts open. Populate it through provisioning YAML or via the datasource API.",
+      "description": "Never read by the plugin backend or the config editor. Preserved so provisioned datasources with the key still parse.",
       "valueType": "string",
       "target": "secureJsonData",
-      "tags": ["backend-only"]
+      "tags": ["deprecated"]
     },
     {
       "id": "jsonData_minimalCache",
@@ -382,29 +382,22 @@
       "title": "Additional settings",
       "order": 7,
       "optional": true,
-      "description": "Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, OpenAI configuration, request timeout, and forwarded cookies.",
+      "description": "Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, request timeout, and forwarded cookies.",
       "fieldRefs": ["jsonData_keepCookies"]
-    },
-    {
-      "id": "openai",
-      "title": "OpenAI (provisioning-only)",
-      "order": 8,
-      "optional": true,
-      "fieldRefs": ["secureJsonData_OpenAIAPIKey"]
     },
     {
       "id": "legacy-credentials",
       "title": "Legacy top-level credentials",
-      "order": 9,
+      "order": 8,
       "optional": true,
       "fieldRefs": ["jsonData_azureCloud", "jsonData_onBehalfOf", "jsonData_tenantId", "jsonData_clientId"]
     },
     {
       "id": "deprecated",
       "title": "Deprecated / dead fields",
-      "order": 10,
+      "order": 9,
       "optional": true,
-      "fieldRefs": ["jsonData_minimalCache"]
+      "fieldRefs": ["jsonData_minimalCache", "secureJsonData_OpenAIAPIKey"]
     }
   ],
   "relationships": [
