@@ -234,5 +234,71 @@ describe('variables', () => {
       const res = await lastValueFrom(variableSupport.query(req));
       expect(res.data).toEqual([toDataFrame([{ Name: 'test_column' }, { Name: 'time' }])]);
     });
+
+    it('passes section-level scopedVars to every variable query path', async () => {
+      const scopedVars = { section: { text: 'scoped', value: 'scoped' } };
+      const ds = mockDatasource({
+        getDatabases: jest.fn().mockResolvedValue([]),
+        getSchema: jest.fn().mockResolvedValue(mockSchema),
+        query: jest.fn().mockReturnValue(of({ data: [] })),
+      });
+      const buildQuerySpy = jest.spyOn(ds, 'buildQuery');
+      const variableSupport = new VariableSupport(ds);
+      const replaceSpy = jest.spyOn(variableSupport.templateSrv, 'replace');
+      const run = (queryType: AdxQueryType) =>
+        lastValueFrom(
+          variableSupport.query(
+            mockRequest({
+              scopedVars,
+              targets: [
+                {
+                  ...defaultQuery,
+                  refId: '',
+                  query: 'test',
+                  database: '$db',
+                  table: '$table',
+                  clusterUri: '$cluster',
+                  resultFormat: 'table',
+                  queryType,
+                },
+              ],
+            })
+          )
+        );
+
+      await run(AdxQueryType.Databases);
+      expect(replaceSpy.mock.calls).toEqual([['$cluster', scopedVars]]);
+
+      replaceSpy.mockClear();
+      await run(AdxQueryType.Tables);
+      expect(replaceSpy.mock.calls).toEqual([
+        ['$db', scopedVars],
+        ['$cluster', scopedVars],
+      ]);
+
+      replaceSpy.mockClear();
+      await run(AdxQueryType.Columns);
+      expect(replaceSpy.mock.calls).toEqual([
+        ['$db', scopedVars],
+        ['$table', scopedVars],
+        ['$cluster', scopedVars],
+      ]);
+
+      await run(AdxQueryType.KustoQuery);
+      expect(buildQuerySpy).toHaveBeenLastCalledWith('test', { scopedVars }, '$db', '$cluster');
+      expect(ds.query).toHaveBeenLastCalledWith(expect.objectContaining({ scopedVars }));
+    });
+
+    it('passes section-level scopedVars to legacy string queries', async () => {
+      const scopedVars = { section: { text: 'scoped', value: 'scoped' } };
+      const buildQuerySpy = jest.spyOn(datasource, 'buildQuery');
+      buildQuerySpy.mockClear();
+      const variableSupport = new VariableSupport(datasource);
+      await lastValueFrom(
+        variableSupport.query(mockRequest({ scopedVars, targets: ['test' as unknown as KustoQuery] }))
+      );
+
+      expect(buildQuerySpy.mock.calls[0]).toEqual(['test', { scopedVars }, 'test_db', 'clusterUrl']);
+    });
   });
 });

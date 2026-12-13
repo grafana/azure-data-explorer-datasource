@@ -22,12 +22,13 @@ export class VariableSupport extends CustomVariableSupport<AdxDataSource, KustoQ
   query(request: DataQueryRequest<KustoQuery>): Observable<DataQueryResponse> {
     const promisedResults = async () => {
       let queryObj = request.targets[0];
+      const { scopedVars } = request;
 
       if (typeof queryObj === 'string') {
         const databasesQuery = (queryObj as string).match(/^databases\(\)/i);
         const defaultDatabase = await this.datasource.getDefaultOrFirstDatabase();
         const defaultCluster = await this.datasource.getDefaultOrFirstCluster();
-        const baseQuery = this.datasource.buildQuery(queryObj, {}, defaultDatabase, defaultCluster);
+        const baseQuery = this.datasource.buildQuery(queryObj, { scopedVars }, defaultDatabase, defaultCluster);
         if (databasesQuery) {
           queryObj = { ...baseQuery, queryType: AdxQueryType.Databases };
         } else {
@@ -53,35 +54,42 @@ export class VariableSupport extends CustomVariableSupport<AdxDataSource, KustoQ
                 : [],
             };
           case AdxQueryType.Databases:
-            const databases = await this.datasource.getDatabases(this.templateSrv.replace(queryObj.clusterUri));
+            const databases = await this.datasource.getDatabases(
+              this.templateSrv.replace(queryObj.clusterUri, scopedVars)
+            );
             return {
               data: databases.length ? [toDataFrame(databases)] : [],
             };
           case AdxQueryType.Tables:
             const tables = await schemaResolver.getTablesForDatabase(
-              this.templateSrv.replace(queryObj.database),
-              this.templateSrv.replace(queryObj.clusterUri)
+              this.templateSrv.replace(queryObj.database, scopedVars),
+              this.templateSrv.replace(queryObj.clusterUri, scopedVars)
             );
             return {
               data: tables.length ? [toDataFrame(tables)] : [],
             };
           case AdxQueryType.Columns:
             const columns = await schemaResolver.getColumnsForTable(
-              this.templateSrv.replace(queryObj.database),
-              this.templateSrv.replace(queryObj.table),
-              this.templateSrv.replace(queryObj.clusterUri)
+              this.templateSrv.replace(queryObj.database, scopedVars),
+              this.templateSrv.replace(queryObj.table, scopedVars),
+              this.templateSrv.replace(queryObj.clusterUri, scopedVars)
             );
             const columnNames = toColumnNames(columns).map((column) => ({ Name: column }));
             return {
               data: columns.length ? [toDataFrame(columnNames)] : [],
             };
           default:
-            const query = this.datasource.buildQuery(queryObj.query, {}, queryObj.database, queryObj.clusterUri);
+            const query = this.datasource.buildQuery(
+              queryObj.query,
+              { scopedVars },
+              queryObj.database,
+              queryObj.clusterUri
+            );
             if (query.query === '') {
               return { data: [] };
             }
             const queryRes = await lastValueFrom(
-              this.datasource.query(includeTimeRange({ targets: [query] } as DataQueryRequest<KustoQuery>))
+              this.datasource.query(includeTimeRange({ targets: [query], scopedVars } as DataQueryRequest<KustoQuery>))
             );
             let queryError: undefined | string = undefined;
             if (queryRes.errors) {
