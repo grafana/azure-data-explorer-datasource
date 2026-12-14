@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 import _ from 'lodash';
 import { EditorMode } from 'types';
 import { mockDatasource } from 'components/__fixtures__/Datasource';
+import interpolateKustoQuery from './query_builder';
 
 jest.mock('@grafana/runtime', () => {
   const original = jest.requireActual('@grafana/runtime');
@@ -18,6 +19,29 @@ jest.mock('@grafana/runtime', () => {
 
 describe('AdxDataSource', () => {
   const ctx: any = {};
+
+  describe('when interpolating multi-value variables that contain backslashes', () => {
+    const ds = new AdxDataSource({ url: 'http://kustodb.com', jsonData: {} } as any);
+    const variable = { multi: true };
+
+    it('should escape backslashes and quotes in every selected value', () => {
+      const result = ds.interpolateVariable(['DOMAIN\\user', "O'Brien\\"], variable);
+
+      expect(result).toBe("'DOMAIN\\\\user','O\\'Brien\\\\'");
+    });
+
+    it('should escape backslashes when the value is a single string', () => {
+      expect(ds.interpolateVariable('C:\\temp', variable)).toBe("'C:\\\\temp'");
+    });
+
+    it('should not double backslashes inside the verbatim strings of $__escapeMulti', () => {
+      const query = interpolateKustoQuery('$__escapeMulti($path)', (val: string) =>
+        val === '$path' ? String(ds.interpolateVariable(['\\\\host\\share', "O'Brien"], variable)) : val
+      );
+
+      expect(query).toBe("@'\\\\host\\share', @'O''Brien'");
+    });
+  });
 
   beforeEach(() => {
     ctx.instanceSettings = {

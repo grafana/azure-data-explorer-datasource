@@ -292,7 +292,7 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
   interpolateVariable(value: any, variable) {
     if (typeof value === 'string') {
       if (variable.multi || variable.includeAll) {
-        return "'" + value + "'";
+        return "'" + escapeSpecial(value) + "'";
       } else {
         return value;
       }
@@ -525,7 +525,7 @@ export const includeTimeRange = (option: any): any => {
 };
 
 export const escapeSpecial = (value: string): string => {
-  return value.replace(/\'/gim, "\\'");
+  return value.replace(/\\/g, '\\\\').replace(/\'/g, "\\'");
 };
 
 export const sortStartsWithValuesFirst = (arr: string[], searchText: string) => {

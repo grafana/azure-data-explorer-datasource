@@ -50,8 +50,14 @@ function escape(inputs: string) {
   return inputs
     .substring(1, inputs.length - 1)
     .split(`','`)
-    .map((v) => `@'${v}'`)
+    .map((v) => `@'${toVerbatim(v)}'`)
     .join(', ');
+}
+
+// Values arrive escaped for regular string literals, but verbatim literals take
+// backslashes as they are and escape a single quote by doubling it.
+function toVerbatim(value: string) {
+  return value.replace(/\\([\\'])/g, (_, char) => (char === "'" ? "''" : char));
 }
 
 function singleQuote(input: string) {
