@@ -142,6 +142,21 @@ func TestSharedQueryCancelledRetry(t *testing.T) {
 		require.Equal(t, backend.ErrorSourceDownstream, res.ErrorSource)
 	})
 
+	t.Run("retries only once when the retry also hits a shared run cancel", func(t *testing.T) {
+		adx := newADX()
+		calls := 0
+		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			calls++
+			return nil, sharedRunCancelled
+		}
+
+		res := adx.handleQuery(context.Background(), query, nil)
+
+		require.Equal(t, 2, calls)
+		require.ErrorContains(t, res.Error, "IStreamSource")
+		require.Equal(t, backend.ErrorSourceDownstream, res.ErrorSource)
+	})
+
 	t.Run("does not retry when the request itself was cancelled", func(t *testing.T) {
 		adx := newADX()
 		ctx, cancel := context.WithCancel(context.Background())
