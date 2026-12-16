@@ -194,7 +194,9 @@ func (adx *AzureDataExplorer) modelQuery(ctx context.Context, q models.QueryMode
 		// running to the first run's result stream. If the first caller goes away (for
 		// example Grafana cancels a superseded panel request), ADX cancels that run and
 		// this query fails with "Client disconnected" although its own client is still
-		// connected. Retry once without the results cache so the query runs on its own.
+		// connected. Retry once without the data source's results cache setting, so the query
+		// runs on its own. A "set query_results_cache_max_age" statement in the query itself
+		// still applies to the retry.
 		backend.Logger.Warn("query failed because a shared query run was cancelled, retrying without results cache", "error", err.Error())
 		payload.Properties = props.WithoutResultsCache()
 		tableRes, err = adx.client.KustoRequest(ctx, sanitized, "/v1/rest/query", payload, adx.settings.EnableUserTracking, application)

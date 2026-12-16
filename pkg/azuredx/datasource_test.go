@@ -160,6 +160,7 @@ func TestSharedQueryCancelledRetry(t *testing.T) {
 	t.Run("does not retry when the request itself was cancelled", func(t *testing.T) {
 		adx := newADX()
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		calls := 0
 		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
 			calls++
