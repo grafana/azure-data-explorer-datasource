@@ -182,12 +182,23 @@ func (adx *AzureDataExplorer) modelQuery(ctx context.Context, q models.QueryMode
 		return backend.DataResponse{}, err
 	}
 	application := adx.settings.Application
-	tableRes, err := adx.client.KustoRequest(ctx, sanitized, "/v1/rest/query", models.RequestPayload{
+	payload := models.RequestPayload{
 		CSL:         q.Query,
 		DB:          database,
 		Properties:  props,
 		QuerySource: q.QuerySource,
-	}, adx.settings.EnableUserTracking, application)
+	}
+	tableRes, err := adx.client.KustoRequest(ctx, sanitized, "/v1/rest/query", payload, adx.settings.EnableUserTracking, application)
+	if err != nil && ctx.Err() == nil && models.IsSharedQueryCancelled(err) {
+		// With the query results cache on, ADX attaches an identical query that is still
+		// running to the first run's result stream. If the first caller goes away (for
+		// example Grafana cancels a superseded panel request), ADX cancels that run and
+		// this query fails with "Client disconnected" although its own client is still
+		// connected. Retry once without the results cache so the query runs on its own.
+		backend.Logger.Warn("query failed because a shared query run was cancelled, retrying without results cache", "error", err.Error())
+		payload.Properties = props.WithoutResultsCache()
+		tableRes, err = adx.client.KustoRequest(ctx, sanitized, "/v1/rest/query", payload, adx.settings.EnableUserTracking, application)
+	}
 	if err != nil {
 		backend.Logger.Debug("error building kusto request", "error", err.Error())
 		// errorsource set in KustoRequest
