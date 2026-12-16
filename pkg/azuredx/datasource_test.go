@@ -128,13 +128,17 @@ func TestSharedQueryCancelledRetry(t *testing.T) {
 		calls := 0
 		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
 			calls++
-			return nil, sharedRunCancelled
+			if calls == 1 {
+				return nil, sharedRunCancelled
+			}
+			return nil, backend.DownstreamError(fmt.Errorf("Partial query failure: Low memory condition (E_LOW_MEMORY_CONDITION)"))
 		}
 
 		res := adx.handleQuery(context.Background(), query, nil)
 
-		require.Error(t, res.Error)
 		require.Equal(t, 2, calls)
+		require.ErrorContains(t, res.Error, "E_LOW_MEMORY_CONDITION")
+		require.NotContains(t, res.Error.Error(), "IStreamSource")
 		require.Equal(t, backend.ErrorSourceDownstream, res.ErrorSource)
 	})
 

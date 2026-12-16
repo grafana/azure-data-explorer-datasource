@@ -22,7 +22,7 @@ func TestIsSharedQueryCancelled(t *testing.T) {
 		{"client disconnected without stream", errors.New("Client disconnected, or client connection has been cut (E_QUERY_CANCELLED)"), false},
 		{"cancelled for another reason", errors.New("Query was cancelled (E_QUERY_CANCELLED)"), false},
 		{"runaway query", errors.New("Partial query failure: Low memory condition (E_LOW_MEMORY_CONDITION)"), false},
-		{"semantic error", errors.New("Semantic error: 'BAMevents' could not be resolved"), false},
+		{"semantic error", errors.New("Semantic error: 'MyTable' could not be resolved"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
