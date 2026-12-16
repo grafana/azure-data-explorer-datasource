@@ -14,9 +14,8 @@ func IsSharedQueryCancelled(err error) bool {
 	if err == nil {
 		return false
 	}
+	// IStreamSource shows that the query was reading another run's result stream. Without
+	// it, a retry would only repeat the same query.
 	msg := err.Error()
-	if !strings.Contains(msg, "E_QUERY_CANCELLED") {
-		return false
-	}
-	return strings.Contains(msg, "IStreamSource") || strings.Contains(msg, "Client disconnected")
+	return strings.Contains(msg, "E_QUERY_CANCELLED") && strings.Contains(msg, "IStreamSource")
 }

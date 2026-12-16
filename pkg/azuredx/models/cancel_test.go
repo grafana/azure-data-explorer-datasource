@@ -18,7 +18,8 @@ func TestIsSharedQueryCancelled(t *testing.T) {
 	}{
 		{"nil", nil, false},
 		{"shared run cancelled", errors.New(sharedRunCancelledMessage), true},
-		{"client disconnected without stream", errors.New("Client disconnected, or client connection has been cut (E_QUERY_CANCELLED)"), true},
+		{"shared run cancelled, short form", errors.New("Partial query failure: 0x80131500 (message: Read from IStreamSource failed ===> One or more errors occurred. (Client disconnected, or client connection has been cut (E_QUERY_CANCELLED)): )."), true},
+		{"client disconnected without stream", errors.New("Client disconnected, or client connection has been cut (E_QUERY_CANCELLED)"), false},
 		{"cancelled for another reason", errors.New("Query was cancelled (E_QUERY_CANCELLED)"), false},
 		{"runaway query", errors.New("Partial query failure: Low memory condition (E_LOW_MEMORY_CONDITION)"), false},
 		{"semantic error", errors.New("Semantic error: 'BAMevents' could not be resolved"), false},
