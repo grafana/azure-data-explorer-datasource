@@ -93,6 +93,102 @@ func TestDatasource(t *testing.T) {
 	})
 }
 
+func TestSharedQueryCancelledRetry(t *testing.T) {
+	sharedRunCancelled := backend.DownstreamError(fmt.Errorf("Query execution has resulted in error (0x80131500): Partial query failure: 0x80131500 (message: Read from IStreamSource failed ===> One or more errors occurred. (Partial query failure: Query was cancelled (E_QUERY_CANCELLED). (message: 'Client disconnected, or client connection has been cut (E_QUERY_CANCELLED): ')): )."))
+	query := backend.DataQuery{
+		RefID: "A",
+		JSON:  []byte(`{"resultFormat": "table","querySource": "raw","database":"db","query":"T | count"}`),
+	}
+	newADX := func() AzureDataExplorer {
+		return AzureDataExplorer{
+			client:   &fakeClient{},
+			settings: &models.DatasourceSettings{ClusterURL: "base-url", CacheMaxAge: "5m"},
+		}
+	}
+
+	t.Run("retries once without results cache when a shared query run was cancelled", func(t *testing.T) {
+		adx := newADX()
+		var cacheAges []string
+		kustoRequestMock = func(_ string, _ string, payload models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			cacheAges = append(cacheAges, payload.Properties.Options.CacheMaxAge)
+			if len(cacheAges) == 1 {
+				return nil, sharedRunCancelled
+			}
+			return table, nil
+		}
+
+		res := adx.handleQuery(context.Background(), query, nil)
+
+		require.NoError(t, res.Error)
+		require.Equal(t, []string{"5m", ""}, cacheAges)
+	})
+
+	t.Run("returns the error when the retry fails too", func(t *testing.T) {
+		adx := newADX()
+		calls := 0
+		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			calls++
+			if calls == 1 {
+				return nil, sharedRunCancelled
+			}
+			return nil, backend.DownstreamError(fmt.Errorf("Partial query failure: Low memory condition (E_LOW_MEMORY_CONDITION)"))
+		}
+
+		res := adx.handleQuery(context.Background(), query, nil)
+
+		require.Equal(t, 2, calls)
+		require.ErrorContains(t, res.Error, "E_LOW_MEMORY_CONDITION")
+		require.NotContains(t, res.Error.Error(), "IStreamSource")
+		require.Equal(t, backend.ErrorSourceDownstream, res.ErrorSource)
+	})
+
+	t.Run("retries only once when the retry also hits a shared run cancel", func(t *testing.T) {
+		adx := newADX()
+		calls := 0
+		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			calls++
+			return nil, sharedRunCancelled
+		}
+
+		res := adx.handleQuery(context.Background(), query, nil)
+
+		require.Equal(t, 2, calls)
+		require.ErrorContains(t, res.Error, "IStreamSource")
+		require.Equal(t, backend.ErrorSourceDownstream, res.ErrorSource)
+	})
+
+	t.Run("does not retry when the request itself was cancelled", func(t *testing.T) {
+		adx := newADX()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		calls := 0
+		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			calls++
+			cancel()
+			return nil, sharedRunCancelled
+		}
+
+		res := adx.handleQuery(ctx, query, nil)
+
+		require.Error(t, res.Error)
+		require.Equal(t, 1, calls)
+	})
+
+	t.Run("does not retry other errors", func(t *testing.T) {
+		adx := newADX()
+		calls := 0
+		kustoRequestMock = func(_ string, _ string, _ models.RequestPayload, _ bool, _ string) (*models.TableResponse, error) {
+			calls++
+			return nil, backend.DownstreamError(fmt.Errorf("Semantic error: 'T' could not be resolved"))
+		}
+
+		res := adx.handleQuery(context.Background(), query, nil)
+
+		require.Error(t, res.Error)
+		require.Equal(t, 1, calls)
+	})
+}
+
 func TestTrustedEndpoints(t *testing.T) {
 	tests := []struct {
 		name                      string

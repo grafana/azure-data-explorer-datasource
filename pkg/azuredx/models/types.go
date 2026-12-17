@@ -40,6 +40,19 @@ type Properties struct {
 	Options *options `json:"options,omitempty"`
 }
 
+// WithoutResultsCache returns a copy of the properties without the query results cache
+// request property. When there are no options to change, it returns p.
+func (p *Properties) WithoutResultsCache() *Properties {
+	if p == nil || p.Options == nil {
+		return p
+	}
+	o := *p.Options
+	o.CacheMaxAge = ""
+	cp := *p
+	cp.Options = &o
+	return &cp
+}
+
 type ClusterOption struct {
 	Name string `json:"name,omitempty"`
 	Uri  string `json:"uri,omitempty"`
