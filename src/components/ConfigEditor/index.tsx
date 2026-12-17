@@ -54,8 +54,7 @@ const ConfigEditor: React.FC<ConfigEditorProps> = (props) => {
         options.jsonData.cacheMaxAge ||
         options.jsonData.useSchemaMapping ||
         options.jsonData.enableUserTracking ||
-        options.jsonData.application ||
-        options.secureJsonFields['OpenAIAPIKey']
+        options.jsonData.application
       ),
     [options]
   );
@@ -133,7 +132,7 @@ const ConfigEditor: React.FC<ConfigEditorProps> = (props) => {
         title={t('components.config-editor.title-additional-settings', 'Additional settings')}
         description={t(
           'components.config-editor.description-additional-settings',
-          'Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, OpenAI configuration, request timeout, and forwarded cookies.'
+          'Additional settings are optional settings that can be configured for more control over your data source. This includes query optimizations, schema settings, tracking configuration, request timeout, and forwarded cookies.'
         )}
         isCollapsible
         isInitiallyOpen={hasAdditionalSettings}

@@ -130,9 +130,7 @@ export interface AdxDataSourceOptions extends AzureDataSourceJsonData {
   keepCookies?: string[];
 }
 
-export interface AdxDataSourceSecureOptions extends AzureDataSourceSecureJsonData {
-  OpenAIAPIKey?: string;
-}
+export type AdxDataSourceSecureOptions = AzureDataSourceSecureJsonData;
 
 export interface AdxSchema {
   Databases: Record<string, AdxDatabaseSchema>;

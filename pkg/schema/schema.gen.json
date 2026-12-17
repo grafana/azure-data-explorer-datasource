@@ -145,7 +145,7 @@
       },
       {
         "key": "OpenAIAPIKey",
-        "description": "OpenAI API key used by the plugin's `askOpenAI` resource endpoint to power the AI query assistant. There is no config editor UI to set it — the ADX ConfigEditor only inspects `secureJsonFields.OpenAIAPIKey` to decide whether the Additional settings section starts open. Populate it through provisioning YAML or via the datasource API."
+        "description": "Never read by the plugin backend or the config editor. Preserved so provisioned datasources with the key still parse."
       }
     ]
   },
