@@ -312,6 +312,13 @@ func TestTableFromJSONMalformedResponse(t *testing.T) {
 			contains: "models.TableResponse.Tables",
 		},
 		{
+			// The decoder returns a bare io.EOF here, so this checks that readErrorRecorder
+			// does not record io.EOF as a read error.
+			name:     "empty body",
+			body:     strings.NewReader(""),
+			contains: "EOF",
+		},
+		{
 			name:     "body ends early without a read error",
 			body:     strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnNam`),
 			contains: "unexpected end of input",
