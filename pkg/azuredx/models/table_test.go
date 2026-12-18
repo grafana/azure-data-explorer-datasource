@@ -1,13 +1,19 @@
 package models
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	"github.com/grafana/grafana-plugin-sdk-go/backend/httpclient"
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 	"github.com/grafana/grafana-plugin-sdk-go/experimental"
 	"github.com/stretchr/testify/assert"
@@ -199,6 +205,60 @@ func TestTableFromJSONExceptions(t *testing.T) {
 			assert.True(t, backend.IsDownstreamError(err))
 		})
 	}
+}
+
+func TestTableFromJSONBodyReadError(t *testing.T) {
+	// A response that is cut off in the middle of its rows, as when reading the body fails.
+	const partialResponse = `{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnName": "n", "ColumnType": "int"}], "Rows": [[1], [2], `
+
+	tests := []struct {
+		name    string
+		readErr error
+		status  backend.RequestStatus
+	}{
+		{
+			name:    "request cancelled",
+			readErr: context.Canceled,
+			status:  backend.RequestStatusCancelled,
+		},
+		{
+			name:    "deadline exceeded",
+			readErr: context.DeadlineExceeded,
+			status:  backend.RequestStatusError,
+		},
+		{
+			name:    "response body too large",
+			readErr: fmt.Errorf("error: %w, response limit is set to: %d", httpclient.ErrResponseBodyTooLarge, 80000000),
+			status:  backend.RequestStatusError,
+		},
+		{
+			name:    "connection error",
+			readErr: errors.New("read tcp 10.0.0.1:1234->10.0.0.2:443: read: connection timed out"),
+			status:  backend.RequestStatusError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := io.MultiReader(strings.NewReader(partialResponse), iotest.ErrReader(tt.readErr))
+			_, err := TableFromJSON(body)
+			require.Error(t, err)
+			assert.Equal(t, "failed to read the Azure Data Explorer response: "+tt.readErr.Error(), err.Error())
+			assert.ErrorIs(t, err, tt.readErr)
+			assert.True(t, backend.IsDownstreamError(err))
+			assert.Equal(t, tt.status, backend.RequestStatusFromError(err))
+		})
+	}
+}
+
+func TestTableFromJSONMalformedResponse(t *testing.T) {
+	// Reading the body works but the JSON is not a valid response: the decode error is
+	// returned as before and is not marked as a downstream error.
+	_, err := TableFromJSON(strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Rows": "not an array"}]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "models.TableResponse.Tables")
+	assert.NotContains(t, err.Error(), "failed to read the Azure Data Explorer response")
+	assert.False(t, backend.IsDownstreamError(err))
 }
 
 func TestGetPrimaryResultTable(t *testing.T) {
