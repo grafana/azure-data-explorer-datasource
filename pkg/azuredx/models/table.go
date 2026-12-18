@@ -612,7 +612,7 @@ func TableFromJSON(rc io.Reader) (*TableResponse, error) {
 	decoder.UseNumber()
 	err := decoder.Decode(tr)
 	if err != nil {
-		if body.err != nil {
+		if body.err != nil && stoppedByReadError(err, body.err) {
 			// Reading the body failed (the request was cancelled, timed out or the body was too large).
 			// jsoniter returns that error as text inside its decoder path, so return the original
 			// error: errors.Is keeps working and the plugin SDK can mark it cancelled or downstream.
@@ -634,6 +634,14 @@ func TableFromJSON(rc io.Reader) (*TableResponse, error) {
 	}
 
 	return tr, nil
+}
+
+// stoppedByReadError reports whether the read error readErr is what made decoding fail with decodeErr.
+// jsoniter keeps the first error it meets. A read error on the first read comes back as io.EOF, and a
+// later one comes back as its text after the decoder path. jsoniter can go on reading after a syntax
+// error, so a read error that came after it is not the cause, and the syntax error is returned.
+func stoppedByReadError(decodeErr, readErr error) bool {
+	return errors.Is(decodeErr, io.EOF) || errors.Is(decodeErr, readErr) || strings.HasSuffix(decodeErr.Error(), readErr.Error())
 }
 
 // readErrorRecorder keeps the first error, other than io.EOF, that reading r returned.

@@ -251,14 +251,90 @@ func TestTableFromJSONBodyReadError(t *testing.T) {
 	}
 }
 
+func TestTableFromJSONBodyReadErrorAtEdges(t *testing.T) {
+	const fullResponse = `{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnName": "n", "ColumnType": "int"}], "Rows": [[1], [2], [3]]}]}`
+
+	tests := []struct {
+		name    string
+		body    io.Reader
+		readErr error
+	}{
+		{
+			// jsoniter returns io.EOF, not the read error, when its first read fails.
+			name:    "read fails before any data",
+			body:    iotest.ErrReader(context.Canceled),
+			readErr: context.Canceled,
+		},
+		{
+			// The SDK's response size limit returns the last bytes and the error in the same Read call.
+			name:    "response size limit of the plugin SDK",
+			body:    httpclient.MaxBytesReader(io.NopCloser(strings.NewReader(fullResponse)), 50),
+			readErr: httpclient.ErrResponseBodyTooLarge,
+		},
+		{
+			// net/http returns io.ErrUnexpectedEOF when the body is shorter than its Content-Length.
+			name:    "body cut short by the connection",
+			body:    io.MultiReader(strings.NewReader(fullResponse[:60]), iotest.ErrReader(io.ErrUnexpectedEOF)),
+			readErr: io.ErrUnexpectedEOF,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := TableFromJSON(tt.body)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to read the Azure Data Explorer response: ")
+			assert.ErrorIs(t, err, tt.readErr)
+			assert.True(t, backend.IsDownstreamError(err))
+		})
+	}
+
+	t.Run("complete response, then a read error", func(t *testing.T) {
+		// The read error comes after the whole response: the response is used.
+		tr, err := TableFromJSON(io.MultiReader(strings.NewReader(fullResponse), iotest.ErrReader(context.Canceled)))
+		require.NoError(t, err)
+		require.Len(t, tr.Tables, 1)
+		assert.Len(t, tr.Tables[0].Rows, 3)
+	})
+}
+
 func TestTableFromJSONMalformedResponse(t *testing.T) {
-	// Reading the body works but the JSON is not a valid response: the decode error is
-	// returned as before and is not marked as a downstream error.
-	_, err := TableFromJSON(strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Rows": "not an array"}]}`))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "models.TableResponse.Tables")
-	assert.NotContains(t, err.Error(), "failed to read the Azure Data Explorer response")
-	assert.False(t, backend.IsDownstreamError(err))
+	// The JSON is not a valid response: the decode error is returned as before and is not
+	// marked as a downstream error.
+	tests := []struct {
+		name     string
+		body     io.Reader
+		contains string
+	}{
+		{
+			name:     "wrong type",
+			body:     strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Rows": "not an array"}]}`),
+			contains: "models.TableResponse.Tables",
+		},
+		{
+			name:     "body ends early without a read error",
+			body:     strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnNam`),
+			contains: "unexpected end of input",
+		},
+		{
+			// jsoniter goes on reading after a syntax error, so reading the body can still fail
+			// later. The syntax error is what stopped decoding, so it is the error returned.
+			name:     "syntax error, then a read error",
+			body:     io.MultiReader(strings.NewReader(`{"Tables": [}`+strings.Repeat(" ", 1000)), iotest.ErrReader(context.Canceled)),
+			contains: "expect { or n, but found }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := TableFromJSON(tt.body)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.contains)
+			assert.NotContains(t, err.Error(), "failed to read the Azure Data Explorer response")
+			assert.NotErrorIs(t, err, context.Canceled)
+			assert.False(t, backend.IsDownstreamError(err))
+		})
+	}
 }
 
 func TestGetPrimaryResultTable(t *testing.T) {
