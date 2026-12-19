@@ -606,11 +606,18 @@ func ToADXTimeSeries(in *data.Frame) (*data.Frame, error) {
 
 func TableFromJSON(rc io.Reader) (*TableResponse, error) {
 	tr := &TableResponse{}
-	decoder := jsoniter.NewDecoder(rc)
+	body := &readErrorRecorder{r: rc}
+	decoder := jsoniter.NewDecoder(body)
 	// Numbers as string (json.Number) so we can keep types as best we can (since the response has 'type' of column)
 	decoder.UseNumber()
 	err := decoder.Decode(tr)
 	if err != nil {
+		if body.err != nil && stoppedByReadError(err, body.err) {
+			// Reading the body failed (the request was cancelled, timed out or the body was too large).
+			// jsoniter returns that error as text inside its decoder path, so return the original
+			// error: errors.Is keeps working and the plugin SDK can mark it cancelled or downstream.
+			return nil, backend.DownstreamError(fmt.Errorf("failed to read the Azure Data Explorer response: %w", body.err))
+		}
 		return nil, err
 	}
 	// Check the exceptions first: a failed query can come back without tables.
@@ -627,4 +634,26 @@ func TableFromJSON(rc io.Reader) (*TableResponse, error) {
 	}
 
 	return tr, nil
+}
+
+// stoppedByReadError reports whether the read error readErr is what made decoding fail with decodeErr.
+// jsoniter keeps the first error it meets. A read error on the first read comes back as io.EOF, and a
+// later one comes back as its text after the decoder path. jsoniter can go on reading after a syntax
+// error, so a read error that came after it is not the cause, and the syntax error is returned.
+func stoppedByReadError(decodeErr, readErr error) bool {
+	return errors.Is(decodeErr, io.EOF) || errors.Is(decodeErr, readErr) || strings.HasSuffix(decodeErr.Error(), readErr.Error())
+}
+
+// readErrorRecorder keeps the first error, other than io.EOF, that reading r returned.
+type readErrorRecorder struct {
+	r   io.Reader
+	err error
+}
+
+func (rr *readErrorRecorder) Read(p []byte) (int, error) {
+	n, err := rr.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && rr.err == nil {
+		rr.err = err
+	}
+	return n, err
 }

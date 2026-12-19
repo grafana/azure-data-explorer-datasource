@@ -1,13 +1,19 @@
 package models
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	"github.com/grafana/grafana-plugin-sdk-go/backend/httpclient"
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 	"github.com/grafana/grafana-plugin-sdk-go/experimental"
 	"github.com/stretchr/testify/assert"
@@ -197,6 +203,143 @@ func TestTableFromJSONExceptions(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, tt.expected, err.Error())
 			assert.True(t, backend.IsDownstreamError(err))
+		})
+	}
+}
+
+func TestTableFromJSONBodyReadError(t *testing.T) {
+	// A response that is cut off in the middle of its rows, as when reading the body fails.
+	const partialResponse = `{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnName": "n", "ColumnType": "int"}], "Rows": [[1], [2], `
+
+	tests := []struct {
+		name    string
+		readErr error
+		status  backend.RequestStatus
+	}{
+		{
+			name:    "request cancelled",
+			readErr: context.Canceled,
+			status:  backend.RequestStatusCancelled,
+		},
+		{
+			name:    "deadline exceeded",
+			readErr: context.DeadlineExceeded,
+			status:  backend.RequestStatusError,
+		},
+		{
+			name:    "response body too large",
+			readErr: fmt.Errorf("error: %w, response limit is set to: %d", httpclient.ErrResponseBodyTooLarge, 80000000),
+			status:  backend.RequestStatusError,
+		},
+		{
+			name:    "connection error",
+			readErr: errors.New("read tcp 10.0.0.1:1234->10.0.0.2:443: read: connection timed out"),
+			status:  backend.RequestStatusError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := io.MultiReader(strings.NewReader(partialResponse), iotest.ErrReader(tt.readErr))
+			_, err := TableFromJSON(body)
+			require.Error(t, err)
+			assert.Equal(t, "failed to read the Azure Data Explorer response: "+tt.readErr.Error(), err.Error())
+			assert.ErrorIs(t, err, tt.readErr)
+			assert.True(t, backend.IsDownstreamError(err))
+			assert.Equal(t, tt.status, backend.RequestStatusFromError(err))
+		})
+	}
+}
+
+func TestTableFromJSONBodyReadErrorAtEdges(t *testing.T) {
+	const fullResponse = `{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnName": "n", "ColumnType": "int"}], "Rows": [[1], [2], [3]]}]}`
+
+	tests := []struct {
+		name    string
+		body    io.Reader
+		readErr error
+	}{
+		{
+			// jsoniter returns io.EOF, not the read error, when its first read fails.
+			name:    "read fails before any data",
+			body:    iotest.ErrReader(context.Canceled),
+			readErr: context.Canceled,
+		},
+		{
+			// The SDK's response size limit returns the last bytes and the error in the same Read call.
+			name:    "response size limit of the plugin SDK",
+			body:    httpclient.MaxBytesReader(io.NopCloser(strings.NewReader(fullResponse)), 50),
+			readErr: httpclient.ErrResponseBodyTooLarge,
+		},
+		{
+			// net/http returns io.ErrUnexpectedEOF when the body is shorter than its Content-Length.
+			name:    "body cut short by the connection",
+			body:    io.MultiReader(strings.NewReader(fullResponse[:60]), iotest.ErrReader(io.ErrUnexpectedEOF)),
+			readErr: io.ErrUnexpectedEOF,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := TableFromJSON(tt.body)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to read the Azure Data Explorer response: ")
+			assert.ErrorIs(t, err, tt.readErr)
+			assert.True(t, backend.IsDownstreamError(err))
+		})
+	}
+
+	t.Run("complete response, then a read error", func(t *testing.T) {
+		// The read error comes after the whole response: the response is used.
+		tr, err := TableFromJSON(io.MultiReader(strings.NewReader(fullResponse), iotest.ErrReader(context.Canceled)))
+		require.NoError(t, err)
+		require.Len(t, tr.Tables, 1)
+		assert.Len(t, tr.Tables[0].Rows, 3)
+	})
+}
+
+func TestTableFromJSONMalformedResponse(t *testing.T) {
+	// The JSON is not a valid response: the decode error is returned as before and is not
+	// marked as a downstream error.
+	tests := []struct {
+		name     string
+		body     io.Reader
+		contains string
+	}{
+		{
+			name:     "wrong type",
+			body:     strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Rows": "not an array"}]}`),
+			contains: "models.TableResponse.Tables",
+		},
+		{
+			// The decoder returns a bare io.EOF here, so this checks that readErrorRecorder
+			// does not record io.EOF as a read error.
+			name:     "empty body",
+			body:     strings.NewReader(""),
+			contains: "EOF",
+		},
+		{
+			name:     "body ends early without a read error",
+			body:     strings.NewReader(`{"Tables": [{"TableName": "Table_0", "Columns": [{"ColumnNam`),
+			contains: "unexpected end of input",
+		},
+		{
+			// jsoniter goes on reading after a syntax error, so reading the body can still fail
+			// later. The syntax error is what stopped decoding, so it is the error returned.
+			name:     "syntax error, then a read error",
+			body:     io.MultiReader(strings.NewReader(`{"Tables": [}`+strings.Repeat(" ", 1000)), iotest.ErrReader(context.Canceled)),
+			contains: "expect { or n, but found }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := TableFromJSON(tt.body)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.contains)
+			assert.NotContains(t, err.Error(), "failed to read the Azure Data Explorer response")
+			assert.NotErrorIs(t, err, context.Canceled)
+			assert.False(t, backend.IsDownstreamError(err))
 		})
 	}
 }
