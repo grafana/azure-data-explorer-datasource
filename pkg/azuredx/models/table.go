@@ -425,8 +425,8 @@ func parseKeyValue(m map[string]any) []KeyValue {
 var tagsConverter = data.FieldConverter{
 	OutputFieldType: data.FieldTypeJSON,
 	Converter: func(v interface{}) (interface{}, error) {
-		if v == nil {
-			return nil, nil
+		if v == nil || v == "" {
+			return json.RawMessage("null"), nil
 		}
 
 		m, ok := v.(map[string]any)
@@ -458,13 +458,14 @@ type TraceLog struct {
 var logsConverter = data.FieldConverter{
 	OutputFieldType: data.FieldTypeJSON,
 	Converter: func(v interface{}) (interface{}, error) {
-		if v == nil {
-			return nil, nil
+		if v == nil || v == "" {
+			return json.RawMessage("null"), nil
 		}
 
 		m, ok := v.([]any)
 		if !ok {
-			err := json.Unmarshal([]byte(v.(string)), &m)
+			// keep numbers as json.Number, as they are when the column is dynamic
+			err := jsoniter.Config{UseNumber: true}.Froze().Unmarshal([]byte(v.(string)), &m)
 			if err != nil {
 				return nil, fmt.Errorf("failed to unmarshal trace logs: %s", err)
 			}
