@@ -102,7 +102,7 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
   applyTemplateVariables(target: KustoQuery, scopedVars: ScopedVars): KustoQuery {
     const query = interpolateKustoQuery(
       target.query,
-      (val: string) => this.templateSrv.replace(val, scopedVars, this.interpolateVariable),
+      (val, mapValue) => this.templateSrv.replace(val, scopedVars, this.variableFormatter(mapValue)),
       scopedVars as ScopedVars
     );
 
@@ -263,7 +263,7 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
 
     const interpolatedQuery = interpolateKustoQuery(
       query,
-      (val: string) => this.templateSrv.replace(val, options.scopedVars, this.interpolateVariable),
+      (val, mapValue) => this.templateSrv.replace(val, options.scopedVars, this.variableFormatter(mapValue)),
       options.scopedVars
     );
 
@@ -292,7 +292,7 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
   interpolateVariable(value: any, variable) {
     if (typeof value === 'string') {
       if (variable.multi || variable.includeAll) {
-        return "'" + escapeSpecial(value) + "'";
+        return "'" + value + "'";
       } else {
         return value;
       }
@@ -310,6 +310,20 @@ export class AdxDataSource extends DataSourceWithBackend<KustoQuery, AdxDataSour
       return "'" + escapeSpecial(val) + "'";
     });
     return quotedValues.filter((v) => v !== "''").join(',');
+  }
+
+  private variableFormatter(mapValue?: (value: string) => string) {
+    if (!mapValue) {
+      return this.interpolateVariable;
+    }
+
+    return (value: any, variable: any) => {
+      // A value that Grafana passes as a single string may already be escaped by hand, so it stays as it is.
+      if (Array.isArray(value)) {
+        value = value.map((val) => (typeof val === 'string' ? mapValue(val) : val));
+      }
+      return this.interpolateVariable(value, variable);
+    };
   }
 
   getSchemaMapper(): AdxSchemaMapper {
@@ -525,7 +539,7 @@ export const includeTimeRange = (option: any): any => {
 };
 
 export const escapeSpecial = (value: string): string => {
-  return value.replace(/\\/g, '\\\\').replace(/\'/g, "\\'");
+  return value.replace(/\'/gim, "\\'");
 };
 
 export const sortStartsWithValuesFirst = (arr: string[], searchText: string) => {
