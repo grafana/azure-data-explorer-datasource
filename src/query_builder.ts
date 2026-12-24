@@ -1,8 +1,12 @@
 import { ScopedVars } from '@grafana/data';
 
+// Stands for a single quote inside a variable value until $__escapeMulti has split the literals.
+const QUOTE_MARK = '\u0000';
+
 export default function interpolateKustoQuery(
   query: string,
-  replace: (val: string) => string,
+  // mapValue runs on each value of a list of values before the value is quoted
+  replace: (val: string, mapValue?: (value: string) => string) => string,
   scopedVars?: ScopedVars
 ): string {
   if (!query) {
@@ -17,7 +21,7 @@ export default function interpolateKustoQuery(
       return getMultiContains(replaced);
     }
     if (p1 === 'escapeMulti') {
-      const replaced = replace(p2);
+      const replaced = replace(p2, markQuotes);
       return escape(replaced);
     }
     return match;
@@ -50,8 +54,13 @@ function escape(inputs: string) {
   return inputs
     .substring(1, inputs.length - 1)
     .split(`','`)
-    .map((v) => `@'${v}'`)
+    .map((v) => `@'${v.split(QUOTE_MARK).join("''")}'`)
     .join(', ');
+}
+
+// Verbatim literals escape a single quote by doubling it, so \' from the default formatter would end them early.
+function markQuotes(value: string) {
+  return value.replace(/'/g, QUOTE_MARK);
 }
 
 function singleQuote(input: string) {
