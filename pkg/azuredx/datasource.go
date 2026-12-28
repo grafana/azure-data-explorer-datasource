@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
-	"strings"
 
 	"github.com/grafana/azure-data-explorer-datasource/pkg/azuredx/adxauth/adxcredentials"
 	"github.com/grafana/azure-data-explorer-datasource/pkg/azuredx/helpers"
@@ -48,7 +47,6 @@ func NewDatasource(ctx context.Context, instanceSettings backend.DataSourceInsta
 		return nil, err
 	}
 	adx.settings = datasourceSettings
-	adx.settings.OpenAIAPIKey = strings.TrimSpace(instanceSettings.DecryptedSecureJSONData["OpenAIAPIKey"])
 
 	azureSettings, err := azsettings.ReadSettings(ctx)
 	if err != nil {

@@ -78,7 +78,6 @@ type DatasourceSettings struct {
 	// ServerTimeoutValue is the QueryTimeout formatted as a MS Timespan
 	// which is used as a connection property option.
 	ServerTimeoutValue string `json:"-"`
-	OpenAIAPIKey       string
 
 	EnforceTrustedEndpoints   bool     `json:"-"`
 	AllowUserTrustedEndpoints bool     `json:"-"`
