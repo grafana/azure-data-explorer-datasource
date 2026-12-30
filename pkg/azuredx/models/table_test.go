@@ -478,3 +478,84 @@ func TestTraceDynamicFields(t *testing.T) {
 		}
 	})
 }
+
+func TestTraceTagsAndLogs(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want map[string]string
+	}{
+		{
+			name: "null tags serviceTags and logs",
+			body: `{"Tables":[{"Columns":[
+				{"ColumnName":"tags","ColumnType":"dynamic"},
+				{"ColumnName":"serviceTags","ColumnType":"dynamic"},
+				{"ColumnName":"logs","ColumnType":"dynamic"},
+				{"ColumnName":"warnings","ColumnType":"dynamic"}
+			],"Rows":[[null,null,null,null]]}]}`,
+			want: map[string]string{
+				"tags":        "null",
+				"serviceTags": "null",
+				"logs":        "null",
+				"warnings":    "null",
+			},
+		},
+		{
+			name: "logs stored as a string",
+			body: `{"Tables":[{"Columns":[
+				{"ColumnName":"logs","ColumnType":"string"}
+			],"Rows":[["[{\"timestamp\":1687260450000,\"fields\":{\"msg\":\"hi\"}}]"]]}]}`,
+			want: map[string]string{
+				"logs": `[{"timestamp":1687260450000,"fields":[{"key":"msg","value":"hi"}]}]`,
+			},
+		},
+		{
+			name: "empty tags string",
+			body: `{"Tables":[{"Columns":[
+				{"ColumnName":"tags","ColumnType":"string"}
+			],"Rows":[[""]]}]}`,
+			want: map[string]string{
+				"tags": "null",
+			},
+		},
+		{
+			name: "empty logs string",
+			body: `{"Tables":[{"Columns":[
+				{"ColumnName":"logs","ColumnType":"string"}
+			],"Rows":[[""]]}]}`,
+			want: map[string]string{
+				"logs": "null",
+			},
+		},
+		{
+			name: "tags object and logs array",
+			body: `{"Tables":[{"Columns":[
+				{"ColumnName":"tags","ColumnType":"dynamic"},
+				{"ColumnName":"logs","ColumnType":"dynamic"}
+			],"Rows":[[{"appId":"test-app"},[{"timestamp":1687260450000,"fields":{"key":"value"}}]]]}]}`,
+			want: map[string]string{
+				"tags": `[{"key":"appId","value":"test-app"}]`,
+				"logs": `[{"timestamp":1687260450000,"fields":[{"key":"key","value":"value"}]}]`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response, err := TableFromJSON(strings.NewReader(tt.body))
+			require.NoError(t, err)
+			frames, err := response.ToDataFrames("", data.VisTypeTrace)
+			require.NoError(t, err)
+			require.Len(t, frames, 1)
+			require.Len(t, frames[0].Fields, len(tt.want))
+			for _, field := range frames[0].Fields {
+				want, ok := tt.want[field.Name]
+				require.True(t, ok, field.Name)
+				require.Equal(t, data.FieldTypeJSON, field.Type(), field.Name)
+				got, ok := field.At(0).(json.RawMessage)
+				require.Truef(t, ok, "%s: got %T", field.Name, field.At(0))
+				assert.JSONEq(t, want, string(got), field.Name)
+			}
+		})
+	}
+}
