@@ -26,6 +26,44 @@ describe('AdxDataSource', () => {
     };
   });
 
+  describe('when a query uses $__escapeMulti', () => {
+    const singlequote = (value: string[]) => value.map((v) => `'${v.replace(/'/g, "\\'")}'`).join(',');
+    const variables: Record<string, any> = {
+      $multi: { multi: true, value: ['\\\\host\\share', "O'Brien"] },
+      $all: { includeAll: true, value: "O''Brien" },
+      $repeated: { multi: true, value: "a','b" },
+      $separator: { multi: true, value: ["a','b", 'c'] },
+      $single: { value: '\\\\host\\share' },
+      '${multi:singlequote}': { value: ['\\\\host\\share'], format: singlequote },
+    };
+
+    beforeEach(() => {
+      ctx.ds = new AdxDataSource(ctx.instanceSettings);
+      ctx.ds.templateSrv = {
+        getVariables: () => [],
+        replace: (target = '', _scopedVars: any, format: any) =>
+          target.replace(/\$\{\w+:\w+\}|\$(?!__)\w+/g, (name) => {
+            const { value, format: ownFormat, ...variable } = variables[name];
+            return (ownFormat ?? format)(value, variable);
+          }),
+      };
+    });
+
+    it.each([
+      ['doubles single quotes', '$__escapeMulti($multi)', "@'\\\\host\\share', @'O''Brien'"],
+      ['keeps quotes doubled by hand in a single string', '$__escapeMulti($all)', "@'O''Brien'"],
+      ["splits a single string that contains ','", '$__escapeMulti($repeated)', "@'a', @'b'"],
+      ["keeps a value that contains ',' in one literal", '$__escapeMulti($separator)', "@'a'',''b', @'c'"],
+      ['keeps a quoted single-value variable', "$__escapeMulti('$single')", "@'\\\\host\\share'"],
+      ['keeps a variable with its own format', '$__escapeMulti(${multi:singlequote})', "@'\\\\host\\share'"],
+      ['keeps literal text', "$__escapeMulti('\\\\host\\share')", "@'\\\\host\\share'"],
+      ['does not change variables outside the macro', '$multi', "'\\\\host\\share','O\\'Brien'"],
+    ])('%s', (_, query, expected) => {
+      expect(ctx.ds.applyTemplateVariables({ query }, {}).query).toBe(expected);
+      expect(ctx.ds.buildQuery(query, {}, 'db', 'cluster').query).toBe(expected);
+    });
+  });
+
   describe('when performing getClusters', () => {
     const response = [
       {
